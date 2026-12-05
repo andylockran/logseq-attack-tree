@@ -1,0 +1,39 @@
+{
+  "name": "logseq-attack-tree",
+  "version": "0.1.0",
+  "description": "Outliner-first Attack Tree & Threat Modeling plugin for Logseq DB and Markdown graphs (STRIDE, MITRE ATT&CK, ATLAS, CWE/CVE inline lookup, AND/OR path evaluation, Deciduous/Mermaid/Threat Composer export).",
+  "author": "andylockran",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/andylockran/logseq-attack-tree.git"
+  },
+  "homepage": "https://github.com/andylockran/logseq-attack-tree#readme",
+  "type": "module",
+  "main": "dist/index.html",
+  "scripts": {
+    "dev": "vite build --watch",
+    "build": "vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "logseq": {
+    "id": "logseq-attack-tree",
+    "title": "Attack Tree Threat Modeler",
+    "icon": "./icon.svg",
+    "main": "dist/index.html",
+    "supportsDB": true,
+    "supportsDBOnly": false
+  },
+  "dependencies": {
+    "@logseq/libs": "^0.3.6"
+  },
+  "devDependencies": {
+    "typescript": "^5.9.3",
+    "vite": "^8.4.1",
+    "vitest": "^5.1.2"
+  },
+  "overrides": {
+    "dompurify": ">=3.5.0"
+  }
+}
