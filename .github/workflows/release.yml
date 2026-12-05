@@ -2,37 +2,77 @@ name: Release
 
 on:
   push:
+    branches:
+      - main
+    paths:
+      - "package.json"
     tags:
       - "v*.*.*"
   workflow_dispatch:
     inputs:
       tag:
-        description: "Release tag (e.g. v0.1.0)"
-        required: true
+        description: "Release tag (optional; defaults to v<package.json version>)"
+        required: false
         type: string
 
 permissions:
   contents: write
 
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
   release:
-    name: Build & Publish Logseq Plugin Release
+    name: Tag, Package & Publish GitHub Release
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
       - name: Checkout repository
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - name: Determine target release tag
+        id: target
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          INPUT_TAG: ${{ inputs.tag }}
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          PKG_VERSION=$(node -p "require('./package.json').version")
+          if [ -n "${INPUT_TAG}" ]; then
+            TAG="${INPUT_TAG}"
+          elif [ "${REF_TYPE}" = "tag" ]; then
+            TAG="${REF_NAME}"
+          else
+            TAG="v${PKG_VERSION}"
+          fi
+
+          echo "tag=${TAG}" >> "$GITHUB_OUTPUT"
+
+          if gh release view "${TAG}" --repo "${GITHUB_REPOSITORY}" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; skipping."
+            echo "should_release=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "Release ${TAG} does not exist yet; proceeding."
+            echo "should_release=true" >> "$GITHUB_OUTPUT"
+          fi
 
       - name: Setup Node.js 24
+        if: steps.target.outputs.should_release == 'true'
         uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: "24"
           cache: "npm"
 
       - name: Install dependencies
+        if: steps.target.outputs.should_release == 'true'
         run: npm ci
 
       - name: Verify typecheck, tests, audit, and build
+        if: steps.target.outputs.should_release == 'true'
         run: |
           npm run typecheck
           npm test
@@ -40,19 +80,28 @@ jobs:
           npm run build
 
       - name: Package Logseq plugin zip
+        if: steps.target.outputs.should_release == 'true'
         env:
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ steps.target.outputs.tag }}
         run: |
           mkdir -p release-bundle/logseq-attack-tree
-          cp -r dist package.json icon.svg LICENSE README.md release-bundle/logseq-attack-tree/
+          cp -r dist package.json icon.svg LICENSE README.md CHANGELOG.md release-bundle/logseq-attack-tree/
           (cd release-bundle && zip -r "../logseq-attack-tree-${RELEASE_TAG}.zip" logseq-attack-tree)
           sha256sum "logseq-attack-tree-${RELEASE_TAG}.zip" > "logseq-attack-tree-${RELEASE_TAG}.zip.sha256"
 
-      - name: Create GitHub Release
+      - name: Create annotated tag (if missing) and publish GitHub Release
+        if: steps.target.outputs.should_release == 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+          RELEASE_TAG: ${{ steps.target.outputs.tag }}
         run: |
+          if ! git rev-parse "${RELEASE_TAG}" >/dev/null 2>&1; then
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git tag -a "${RELEASE_TAG}" -m "Release ${RELEASE_TAG}"
+            git push origin "${RELEASE_TAG}"
+          fi
+
           gh release create "${RELEASE_TAG}" \
             "logseq-attack-tree-${RELEASE_TAG}.zip" \
             "logseq-attack-tree-${RELEASE_TAG}.zip.sha256" \
