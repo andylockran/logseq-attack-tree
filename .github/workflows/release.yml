@@ -1,0 +1,60 @@
+name: Release
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Release tag (e.g. v0.1.0)"
+        required: true
+        type: string
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    name: Build & Publish Logseq Plugin Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Setup Node.js 24
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: "24"
+          cache: "npm"
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Verify typecheck, tests, audit, and build
+        run: |
+          npm run typecheck
+          npm test
+          npm audit --audit-level=high
+          npm run build
+
+      - name: Package Logseq plugin zip
+        env:
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          mkdir -p release-bundle/logseq-attack-tree
+          cp -r dist package.json icon.svg LICENSE README.md release-bundle/logseq-attack-tree/
+          (cd release-bundle && zip -r "../logseq-attack-tree-${RELEASE_TAG}.zip" logseq-attack-tree)
+          sha256sum "logseq-attack-tree-${RELEASE_TAG}.zip" > "logseq-attack-tree-${RELEASE_TAG}.zip.sha256"
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          RELEASE_TAG: ${{ inputs.tag || github.ref_name }}
+        run: |
+          gh release create "${RELEASE_TAG}" \
+            "logseq-attack-tree-${RELEASE_TAG}.zip" \
+            "logseq-attack-tree-${RELEASE_TAG}.zip.sha256" \
+            --title "logseq-attack-tree ${RELEASE_TAG}" \
+            --generate-notes
